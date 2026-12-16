@@ -167,9 +167,237 @@ INSERT INTO cliente (nombre, email, telefono, ciudad, fecha_registro) VALUES
 -- Posteriormente eliminar el cliente de prueba utilizando su correo como referencia
 DELETE FROM cliente WHERE email = 'test@mail.com';
 
+-- PARTE C: DQL
+-- C1. INNER JOIN: lista cada producto con el nombre de su categoría y su precio. ¿Por qué no aparece el Cable HDMI?
+SELECT p.id, p.nombre AS producto, c.nombre AS categoria, p.precio FROM producto AS p
+INNER JOIN categoria AS c ON p.id_categoria = c.id;
+-- El cable HDMI no se muestra porque su id_categoria es NULL y al utilizar el INNER JOIN, solamente aparecen productos que tienen una categoría relacionada
 
+-- C2. LEFT JOIN: lista todos los clientes con sus pedidos (id y fecha), incluso los que nunca han comprado.
+SELECT c.id, c.nombre AS cliente, pe.id AS pedido, pe.fecha FROM cliente AS c
+LEFT JOIN pedido AS pe
+    ON c.id = pe.id_cliente
+ORDER BY c.id, pe.id;
 
+-- C3. LEFT JOIN + IS NULL: muestra solo los clientes que nunca han hecho un pedido.
+-- Se usa LEFT JOIN que permite conservar clientes sin coincidencias mientras que el IS NULL identifica aquellos que no tienen pedidos asociados
+SELECT c.id, c.nombre AS cliente
+FROM cliente AS c
+LEFT JOIN pedido AS pe
+    ON c.id = pe.id_cliente
+WHERE pe.id IS NULL;
 
+-- C4. RIGHT JOIN: lista todas las categorías con sus productos, incluso las que no tienen productos.
+-- RIGHT JOIN conserva todas las categorias aunque no tengan productos.
+SELECT c.id AS id_categoria, c.nombre AS categoria, p.id AS id_producto, p.nombre AS producto
+FROM producto AS p
+RIGHT JOIN categoria AS c
+    ON p.id_categoria = c.id
+ORDER BY c.id, p.id;
 
+-- C5. FULL OUTER JOIN (simulado con UNION): muestra productos y categorías, incluyendo productos sin categoría y categorías sin productos
+-- La primera consulta conserva todos los productos; La segunda conserva todas las categorias.
+-- UNION combina los resultados de ambas consultas y elimina duplicados
+SELECT p.id AS id_producto, p.nombre AS producto, c.nombre AS categoria FROM producto AS p
+LEFT JOIN categoria AS c
+    ON p.id_categoria = c.id
+UNION
+SELECT
+    p.id AS id_producto,
+    p.nombre AS producto,
+    c.nombre AS categoria
+FROM producto AS p
+RIGHT JOIN categoria AS c
+    ON p.id_categoria = c.id;
 
+-- C6. JOIN de 4 tablas: detalle de cada pedido con cliente, producto, cantidad, precio unitario y subtotal (cantidad x precio).
+-- Se utilizan INNER JOIN porque cada detalle debe tener un pedido, un cliente y un producto relacionados.
+SELECT pe.id AS pedido, pe.fecha, c.nombre AS cliente, p.nombre AS producto, dp.cantidad, dp.precio_unitario, (dp.cantidad * dp.precio_unitario) AS subtotal
+FROM detalle_pedido AS dp
+INNER JOIN pedido AS pe
+    ON dp.idpedido = pe.id
+INNER JOIN cliente AS c
+    ON pe.id_cliente = c.id
+INNER JOIN producto AS p
+    ON dp.idproducto = p.id
+ORDER BY pe.id, p.id;
 
+-- SUBCONSULTAS
+-- C7. En WHERE: productos cuyo precio es mayor que el precio promedio de todos los productos
+-- La subconsulta calcula el promedio de precios y WHERE lo utiliza como condicion para filtrar los productos.
+SELECT p.id, p.nombre, p.precio
+FROM producto AS p
+WHERE p.precio > (
+    SELECT AVG(precio)
+    FROM producto
+);
+
+-- C8. Con IN: clientes que han comprado al menos un producto de la categoría Celulares
+-- IN compara el identificador del cliente con los resultados obtenidos mediante la subconsulta.
+SELECT c.id, c.nombre
+FROM cliente AS c
+WHERE c.id IN (
+    SELECT pe.id_cliente
+    FROM pedido AS pe
+    INNER JOIN detalle_pedido AS dp
+        ON pe.id = dp.idpedido
+    INNER JOIN producto AS p
+        ON dp.idproducto = p.id
+    INNER JOIN categoria AS cat
+        ON p.id_categoria = cat.id
+    WHERE cat.nombre = 'Celulares'
+);
+
+-- C9. En FROM (tabla derivada): valor promedio de un pedido (primero calcula el total de cada pedido).
+-- La subconsulta en FROM calcula primero el total de cada pedido
+-- La consulta externa obtiene el promedio de esos totales
+SELECT
+    ROUND(AVG(resumen.total_pedido), 2) AS promedio_pedido
+FROM (
+    SELECT
+        pe.id,
+        SUM(dp.cantidad * dp.precio_unitario) AS total_pedido
+    FROM pedido AS pe
+    INNER JOIN detalle_pedido AS dp
+        ON pe.id = dp.idpedido
+    GROUP BY pe.id
+) AS resumen;
+
+-- C10. En SELECT: nombre de cada cliente y su número de pedidos (0 si no tiene)
+-- La subconsulta correlacionada se ejecuta tomando como referencia el identificador del cliente de la consulta externa.
+SELECT c.id, c.nombre,
+    (SELECT COUNT(*)
+        FROM pedido AS pe
+        WHERE pe.id_cliente = c.id) AS cantidad_pedidos
+FROM cliente AS c
+ORDER BY c.id;
+
+-- C11. Correlacionada: productos más caros que el promedio de su propia categoría
+-- La subconsulta correlacionada calcula un promedio diferente dependiendo de la categoria del producto externo.
+SELECT p.id, p.nombre, p.precio, p.id_categoria
+FROM producto AS p
+WHERE p.precio > (
+    SELECT AVG(p2.precio)
+    FROM producto AS p2
+    WHERE p2.id_categoria = p.id_categoria
+);
+
+-- C12. En HAVING: clientes cuyo total comprado supera el promedio de compra por cliente
+-- La subconsulta calcula primero el total comprado por cada cliente y despues obtiene el promedio de esos totales.
+-- Se incluyen todos los estados de pedido, incluso CANCELADO, para conservar el resultado esperado del enunciado.
+SELECT c.id, c.nombre,
+    SUM(dp.cantidad * dp.precio_unitario) AS total_comprado
+FROM cliente AS c
+INNER JOIN pedido AS pe
+    ON c.id = pe.id_cliente
+INNER JOIN detalle_pedido AS dp
+    ON pe.id = dp.idpedido
+GROUP BY c.id, c.nombre
+HAVING SUM(dp.cantidad * dp.precio_unitario) > (
+    SELECT AVG(resumen.total_cliente)
+    FROM (
+        SELECT pe2.id_cliente, SUM(dp2.cantidad * dp2.precio_unitario) AS total_cliente
+        FROM pedido AS pe2
+        INNER JOIN detalle_pedido AS dp2
+            ON pe2.id = dp2.idpedido
+        GROUP BY pe2.id_cliente
+    ) AS resumen
+);
+
+-- C13. JOIN + subconsulta: qué clientes compraron el producto más barato del catálogo.
+-- La subconsulta identifica el producto con el menor precio; Los JOIN relacionan ese producto con sus pedidos y clientes.
+SELECT DISTINCT c.id, c.nombre
+FROM cliente AS c
+INNER JOIN pedido AS pe
+    ON c.id = pe.id_cliente
+INNER JOIN detalle_pedido AS dp
+    ON pe.id = dp.idpedido
+WHERE dp.idproducto = (
+    SELECT id
+    FROM producto
+    ORDER BY precio ASC
+    LIMIT 1
+);
+
+-- ÍNDICES
+-- C14. Usa EXPLAIN en una búsqueda de clientes de Bucaramanga. Indica en un comentario qué índice aparece en la columna key.
+-- EXPLAIN muestra el plan que MySQL utiliza para ejecutar la consulta; se comprueba si MySQL utiliza idxclienteciudad
+EXPLAIN 
+SELECT * FROM cliente WHERE ciudad = 'Bucaramanga';
+
+-- C15. Usa EXPLAIN en una consulta de pedidos entre el 2026-06-01 y el 2026-07-31. ¿Se usa el índice compuesto? ¿Por qué?
+-- Se utiliza la columna fecha, que corresponde a la primera columna del indice compuesto idxpedidofecha_estado.
+-- EXPLAIN permite observar si el optimizador utiliza dicho indice.
+EXPLAIN
+SELECT id, id_cliente, fecha, estado FROM pedido WHERE fecha BETWEEN '2026-06-01' AND '2026-07-31';
+
+-- C16. Busca con MATCH ... AGAINST los productos cuya descripción contenga la palabra "portátil".
+-- MATCH identifica la columna que se desea analizar y AGAINST establece el termino de busqueda.
+-- Se utiliza NATURAL LANGUAGE MODE para realizar la busqueda mediante el modo de lenguaje natural.
+SELECT id, nombre, descripcion FROM producto WHERE MATCH(descripcion)
+AGAINST('portátil' IN NATURAL LANGUAGE MODE);
+
+-- VISTAS 
+-- C17.Crea vista_detalle_ventas que reúna pedido (id, fecha, estado), cliente (id, nombre, ciudad), producto, categoría ("Sin categoría" si es NULL), cantidad y subtotal.
+-- Se utiliza INNER JOIN para las relaciones obligatorias y LEFT JOIN para conservar los productos sin categoria.
+-- COALESCE reemplaza las categorias NULL por "Sin categoría"; El subtotal se calcula multiplicando cantidad por precio_unitario.
+CREATE VIEW vista_detalle_ventas AS
+SELECT pe.id AS id_pedido, pe.fecha, pe.estado, c.id AS id_cliente, c.nombre AS cliente, c.ciudad, p.nombre AS producto,
+    COALESCE(cat.nombre, 'Sin categoría') AS categoria, dp.cantidad, dp.cantidad * dp.precio_unitario AS subtotal
+FROM pedido AS pe
+INNER JOIN cliente AS c
+    ON pe.id_cliente = c.id
+INNER JOIN detalle_pedido AS dp
+    ON pe.id = dp.idpedido
+INNER JOIN producto AS p
+    ON dp.idproducto = p.id
+LEFT JOIN categoria AS cat
+    ON p.id_categoria = cat.id;
+
+-- C18. Crea vista_clientes_publicos que muestre solo id, nombre y ciudad (sin datos de contacto). Explica qué ventaja de seguridad ofrece.
+-- Muestra solamente el identificador, nombre y ciudad de los clientes, sin incluir datos de contacto. 
+-- Esto permite ofrecer una consulta limitada de la informacion sin exponer directamente el correo ni el telefono.
+CREATE VIEW vista_clientes_publicos AS
+SELECT id, nombre, ciudad FROM cliente;
+
+-- C19. Crea vista_ventas_por_categoria construida sobre la vista C17, con unidades y total vendido por categoría, sin contar pedidos cancelados.
+-- Se construye a partir de vista_detalle_ventas para reutilizar la informacion de pedidos, productos y categorias.
+-- Se excluyen los pedidos CANCELADOS para no contabilizarlos como ventas validas.
+CREATE VIEW vista_ventas_por_categoria AS
+SELECT categoria, SUM(cantidad) AS unidades, SUM(subtotal) AS total_vendido
+FROM vista_detalle_ventas
+WHERE estado <> 'CANCELADO'
+GROUP BY categoria;
+
+-- C20. Consulta las tres vistas. Luego, combinando vistaclientespublicos con vistadetalleventas, muestra el total vendido a cada cliente (0 si no tiene ventas válidas).
+-- Cada consulta permite verificar la informacion que proporciona cada vista.
+SELECT * FROM vista_detalle_ventas;
+SELECT * FROM vista_clientes_publicos;
+SELECT * FROM vista_ventas_por_categoria;
+
+-- Se combinan vista_clientes_publicos y vista_detalle_ventas; se utiliza LEFT JOIN para conservar todos los clientes, incluso aquellos que no tengan ventas validas.
+-- La condicion en el ON excluye los pedidos CANCELADOS sin eliminar a los clientes que solamente tengan pedidos cancelados.
+-- COALESCE reemplaza los resultados NULL por cero y GROUP BY agrupa los subtotales correspondientes a cada cliente.
+SELECT c.id, c.nombre AS cliente,
+    COALESCE(SUM(v.subtotal), 0) AS total_vendido
+FROM vista_clientes_publicos AS c
+LEFT JOIN vista_detalle_ventas AS v
+    ON c.id = v.id_cliente
+    AND v.estado <> 'CANCELADO'
+GROUP BY c.id, c.nombre
+ORDER BY c.id;
+
+-- C21. Modifica vistaclientespublicos con ALTER VIEW para incluir el teléfono ("No registra" si es NULL). Lista las vistas existentes y finalmente elimina esa vista y el índice idxclienteciudad.
+-- Se agrega la columna telefono a la informacion presentada; COALESCE reemplaza los telefonos NULL por el texto "No registra"
+-- ALTER VIEW permite modificar una vista que ya existe sin necesidad de eliminarla y crearla nuevamente.
+ALTER VIEW vista_clientes_publicos AS
+SELECT id, nombre, ciudad, COALESCE(telefono, 'No registra') AS telefono FROM cliente;
+
+-- Para consultar las vistas existentes en la base de datos se utiliza SHOW FULL TABLES para diferenciarlas de las tablas normales.
+SHOW FULL TABLES WHERE Table_type = 'VIEW';
+
+-- Eliminar la vista vista_clientes_publicos (No se eliminan registros, únicamente se elimina la vista creada).
+DROP VIEW vista_clientes_publicos;
+
+-- Elimnar el índice idxclienteciudad de la tabla Cliente
+DROP INDEX idxclienteciudad ON cliente;
