@@ -321,15 +321,33 @@ WHERE dp.idproducto = (
 
 -- ÍNDICES
 -- C14. Usa EXPLAIN en una búsqueda de clientes de Bucaramanga. Indica en un comentario qué índice aparece en la columna key.
--- EXPLAIN muestra el plan que MySQL utiliza para ejecutar la consulta; se comprueba si MySQL utiliza idxclienteciudad
-EXPLAIN 
-SELECT * FROM cliente WHERE ciudad = 'Bucaramanga';
+-- Se utiliza EXPLAIN para conocer como MySQL ejecuta la consulta.
+-- El indice creado en A4 para esta busqueda es idxclienteciudad.
+-- En la columna key se observa si el optimizador decide utilizarlo.
+-- Como la tabla tiene pocos registros, MySQL puede preferir un recorrido completo de la tabla y mostrar NULL en key.
+EXPLAIN
+SELECT *
+FROM cliente
+WHERE ciudad = 'Bucaramanga';
 
+-- Comprobacion adicional: se fuerza el uso del indice idxclienteciudad para verificar que puede utilizarse en la busqueda por ciudad.
+-- En este caso, en la columna key debe aparecer idxclienteciudad.
+EXPLAIN
+SELECT *
+FROM cliente FORCE INDEX (idxclienteciudad)
+WHERE ciudad = 'Bucaramanga';
 -- C15. Usa EXPLAIN en una consulta de pedidos entre el 2026-06-01 y el 2026-07-31. ¿Se usa el índice compuesto? ¿Por qué?
 -- Se utiliza la columna fecha, que corresponde a la primera columna del indice compuesto idxpedidofecha_estado.
 -- EXPLAIN permite observar si el optimizador utiliza dicho indice.
 EXPLAIN
 SELECT id, id_cliente, fecha, estado FROM pedido WHERE fecha BETWEEN '2026-06-01' AND '2026-07-31';
+-- Comprobacion adicional: forzar el uso del indice compuesto, dado que fecha es la primera columna del indice, puede utilizarse
+-- para consultar pedidos dentro de un rango de fechas.
+-- En la columna key debe aparecer idxpedidofecha_estado
+EXPLAIN
+SELECT id, id_cliente, fecha, estado
+FROM pedido FORCE INDEX (idxpedidofecha_estado)
+WHERE fecha BETWEEN '2026-06-01' AND '2026-07-31';
 
 -- C16. Busca con MATCH ... AGAINST los productos cuya descripción contenga la palabra "portátil".
 -- MATCH identifica la columna que se desea analizar y AGAINST establece el termino de busqueda.
